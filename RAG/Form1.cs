@@ -34,15 +34,36 @@ namespace RAG
                 // 多轮回话，有忘记功能
                 string response = await _apiKeyLoader.MultiTurnChatSendQuest(textBox_user.Text);
 
-
                 // 显示 AI 的回答
                 AddCommunicationLine("AI：" + response);
+
+                #region 流式输出
+                //// 先在 RichTextBox 里追加 "AI：" 前缀
+                //if (!string.IsNullOrEmpty(richTextBox_conmunication.Text))
+                //{
+                //    richTextBox_conmunication.AppendText(Environment.NewLine);
+                //}
+                //// 显示 AI 的回答
+                //AddCommunicationLine("AI：");
+
+                //// 定义流式回调：每收到一个字，就追加到 RichTextBox
+                //var progress = new Progress<string>(chunk =>
+                //{
+                //    richTextBox_conmunication.AppendText(chunk);
+                //    richTextBox_conmunication.ScrollToCaret();  // 自动滚动
+                //    richTextBox_conmunication.Refresh();  // 强制立即重绘
+                //});
+
+                //// 流式调用（逐字返回）
+                //await _apiKeyLoader.GetQwenResponseStream(textBox_user.Text, progress);
+                #endregion
 
                 // 清空输入框
                 textBox_user.Clear();
             }
             catch (Exception ex)
             {
+                AddCommunicationLine("系统：请求失败 - " + ex.Message);
                 MessageBox.Show("请求失败：" + ex.Message, "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally

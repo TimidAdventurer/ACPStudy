@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
@@ -77,6 +78,7 @@ namespace RAG
         }
         #endregion
 
+        #region 单次问答
         /// <summary>
         /// 单次会话：没有记忆
         /// 调用千问大模型获取回答（对应 Python 版的 get_qwen_response）
@@ -121,6 +123,7 @@ namespace RAG
 
             return answer;
         }
+        #endregion
 
         #region 多轮对话
 
@@ -182,6 +185,81 @@ namespace RAG
             });
 
             return assistantMessage;
+        }
+
+        #endregion
+
+        #region 流式问答
+
+        /// <summary>
+        /// 流式调用千问大模型，收到一个字就传一个字
+        /// </summary>
+        public async Task GetQwenResponseStream(string prompt, IProgress<string> progress)
+        {
+            var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+
+            client.DefaultRequestHeaders.Add("Authorization", $"Bearer {_apiKey}");
+
+            // 注意：stream = true 开启流式输出
+            var requestBody = new
+            {
+                model = "qwen-max",
+                stream = true,
+                messages = new[]
+                {
+                    new { role = "system", content = "你负责教育内容开发公司的答疑，你的名字叫公司小蜜，你要回答同事们的问题。" },
+                    new { role = "user", content = prompt }
+                }
+            };
+
+            string json = JsonSerializer.Serialize(requestBody);
+            var content = new StringContent(json, Encoding.UTF8, "application/json");
+
+            HttpResponseMessage response = await client.PostAsync(_requestUri, content);
+            response.EnsureSuccessStatusCode();
+
+            // 获取流，逐行读取（SSE 格式）
+            var stream = await response.Content.ReadAsStreamAsync();
+            var reader = new StreamReader(stream);
+
+            while (!reader.EndOfStream)
+            {
+                string line = await reader.ReadLineAsync();
+
+                // SSE 格式：每行以 "data:" 开头
+                if (string.IsNullOrWhiteSpace(line) || !line.StartsWith("data:"))
+                    continue;
+
+                string data = line.Substring(5).Trim();
+
+                // [DONE] 表示流式传输结束
+                if (data == "[DONE]")
+                    break;
+
+                try
+                {
+                    JsonDocument doc = JsonDocument.Parse(data);
+                    var choices = doc.RootElement.GetProperty("choices");
+
+                    if (choices.GetArrayLength() > 0)
+                    {
+                        var delta = choices[0].GetProperty("delta");
+                        if (delta.TryGetProperty("content", out JsonElement contentElement))
+                        {
+                            string chunk = contentElement.GetString();
+                            if (!string.IsNullOrEmpty(chunk))
+                            {
+                                progress?.Report(chunk);  // 传回 UI
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                    // 忽略解析失败的行
+                    MessageBox.Show("解释出错");
+                }
+            }
         }
 
         #endregion
